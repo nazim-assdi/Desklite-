@@ -13,6 +13,8 @@ let mainWindow = null;
 let currentAbort = null;
 const pendingApprovals = new Map();
 
+if (process.platform === 'win32') app.setAppUserModelId('com.ntech.desklite');
+
 async function readStoredSettings() {
   try {
     return JSON.parse(await fs.readFile(SETTINGS_PATH(), 'utf8'));
@@ -41,6 +43,7 @@ async function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1120, height: 780, minWidth: 760, minHeight: 560,
     title: 'DeskLite', backgroundColor: '#f8fafc', autoHideMenuBar: true,
+    icon: path.join(__dirname, 'assets', 'desklite-app.ico'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true, nodeIntegration: false, sandbox: true,

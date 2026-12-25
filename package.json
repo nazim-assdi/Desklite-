@@ -72,6 +72,7 @@
       "!**/*.map"
     ],
     "win": {
+      "icon": "native-desktop/assets/desklite-app.ico",
       "target": [
         {
           "target": "nsis",
@@ -88,7 +89,10 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "DeskLite",
-      "perMachine": false
+      "perMachine": false,
+      "installerIcon": "native-desktop/assets/desklite-app.ico",
+      "uninstallerIcon": "native-desktop/assets/desklite-app.ico",
+      "installerHeaderIcon": "native-desktop/assets/desklite-app.ico"
     },
     "asar": true
   }
