@@ -1,19 +1,6 @@
 {
-  "name": "desklite-desktop",
-  "version": "1.0.0",
-  "description": "Native desktop AI agent with single chat box, persistent browser automation (Facebook, YouTube, any web app), local terminal, and ask-before-acting approvals.",
-  "main": "main.js",
+  "name": "desklite-native-runtime",
+  "private": true,
   "type": "module",
-  "scripts": {
-    "start": "electron .",
-    "install-browser": "playwright install chromium"
-  },
-  "dependencies": {
-    "@google/genai": "^2.4.0",
-    "dotenv": "^17.2.3",
-    "playwright": "^1.50.0"
-  },
-  "devDependencies": {
-    "electron": "^35.0.0"
-  }
+  "description": "Native Electron runtime entrypoints. Install dependencies from the repository root."
 }

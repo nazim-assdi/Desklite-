@@ -44,7 +44,9 @@ export function AgentStepList({
               ? 'Running'
               : step.status === 'done'
                 ? 'Done'
-                : 'Skipped';
+                : step.status === 'error'
+                  ? 'Needs attention'
+                  : 'Skipped';
           const statusColor =
             step.status === 'running'
               ? 'text-blue-600 dark:text-blue-400'

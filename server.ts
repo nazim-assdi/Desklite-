@@ -8,18 +8,7 @@ import { createServer as createViteServer } from 'vite';
 import { ensureSandbox } from './server/sandbox';
 import { isValidScreenshotFilename, SHOTS_DIR } from './server/browser';
 import { runAutonomousAgent } from './server/agent';
-import { buildZipBuffer, type ZipFileEntry } from './server/zip';
 import type { TargetOS } from './src/utils/types';
-
-const DESKTOP_FILES = [
-  'package.json',
-  '.env.example',
-  'README.md',
-  'main.js',
-  'preload.js',
-  'agent.js',
-  'renderer.html',
-];
 
 const pendingApprovals = new Map<string, (approved: boolean) => void>();
 
@@ -35,29 +24,6 @@ async function startServer() {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     next();
-  });
-
-  // One-click download for the native Electron + Playwright desktop app package
-  app.get('/api/desktop/download', async (_req, res) => {
-    try {
-      const desktopDir = path.resolve(process.cwd(), 'native-desktop');
-      const entries: ZipFileEntry[] = [];
-      for (const fileName of DESKTOP_FILES) {
-        const fullPath = path.join(desktopDir, fileName);
-        if (!fullPath.startsWith(desktopDir + path.sep)) continue;
-        const content = await fsp.readFile(fullPath);
-        entries.push({ name: `desklite-desktop/${fileName}`, content });
-      }
-      const zipBuf = buildZipBuffer(entries);
-      res.setHeader('Content-Type', 'application/zip');
-      res.setHeader('Content-Disposition', 'attachment; filename="desklite-desktop.zip"');
-      res.setHeader('Content-Length', String(zipBuf.length));
-      res.send(zipBuf);
-    } catch (err) {
-      res.status(500).json({
-        error: err instanceof Error ? err.message : 'Could not build desktop app archive.',
-      });
-    }
   });
 
   // Serve validated agent browser screenshots
@@ -112,18 +78,19 @@ async function startServer() {
 
     const controller = new AbortController();
     const localIds: string[] = [];
-    req.on('close', () => {
-      if (!res.writableEnded) {
-        controller.abort();
-        for (const id of localIds) {
-          const fn = pendingApprovals.get(id);
-          if (fn) {
-            pendingApprovals.delete(id);
-            fn(false);
-          }
+    const abortDisconnectedRun = () => {
+      if (res.writableEnded || controller.signal.aborted) return;
+      controller.abort();
+      for (const id of localIds) {
+        const fn = pendingApprovals.get(id);
+        if (fn) {
+          pendingApprovals.delete(id);
+          fn(false);
         }
       }
-    });
+    };
+    req.on('aborted', abortDisconnectedRun);
+    res.on('close', abortDisconnectedRun);
 
     const emit = (event: unknown) => {
       if (res.writableEnded) return;

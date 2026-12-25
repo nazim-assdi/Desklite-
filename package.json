@@ -1,24 +1,27 @@
 {
-  "name": "react-example",
+  "name": "desklite",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
+    "desktop": "electron .",
     "build": "vite build",
-    "start": "tsx server.ts",
+    "build:win": "npm run build && electron-builder --win nsis",
+    "web:dev": "tsx server.ts",
+    "web:start": "tsx server.ts",
     "preview": "vite preview",
-    "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "clean": "node -e \"for (const dir of ['dist','release']) require('node:fs').rmSync(dir,{recursive:true,force:true})\"",
+    "lint": "tsc --noEmit",
+    "test": "tsx --test src/utils/commandSafety.test.ts src/utils/utilities.test.ts server/browser.test.ts server/paths.test.ts server/zip.test.ts",
+    "start": "tsx server.ts",
+    "desktop:dev": "concurrently -k \"vite --host 127.0.0.1\" \"wait-on http://127.0.0.1:5173 && electron . --dev\""
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
-    "@tailwindcss/vite": "^4.3.3",
-    "@vitejs/plugin-react": "^6.1.1",
     "lucide-react": "^0.546.0",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
-    "vite": "^8.3.0",
     "express": "^4.21.2",
     "dotenv": "^17.2.3"
   },
@@ -31,6 +34,62 @@
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",
-    "@types/express": "^4.17.21"
+    "@types/express": "^4.17.21",
+    "electron": "^35.0.0",
+    "electron-builder": "^26.0.12",
+    "concurrently": "^9.1.2",
+    "wait-on": "^8.0.1",
+    "@tailwindcss/vite": "^4.3.3",
+    "@vitejs/plugin-react": "^6.1.1",
+    "vite": "^8.3.0"
+  },
+  "description": "Local-first native AI desktop assistant for Windows",
+  "main": "native-desktop/main.js",
+  "build": {
+    "appId": "com.ntech.desklite",
+    "productName": "DeskLite",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "native-desktop/**/*",
+      "node_modules/**/*",
+      "package.json",
+      "!node_modules/electron-builder/**",
+      "!node_modules/vite/**",
+      "!node_modules/typescript/**",
+      "!node_modules/tsx/**",
+      "!node_modules/concurrently/**",
+      "!node_modules/wait-on/**",
+      "!node_modules/playwright/**",
+      "!server/**/*",
+      "!src/**/*",
+      "!server.ts",
+      "!vite.config.ts",
+      "!index.html",
+      "!**/*.test.*",
+      "!**/*.map"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "DeskLite-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "DeskLite",
+      "perMachine": false
+    },
+    "asar": true
   }
 }

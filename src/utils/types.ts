@@ -13,6 +13,7 @@ export interface AgentStep {
   detail?: string;
   output?: string;
   screenshotUrl?: string;
+  imageDataUrl?: string;
 }
 
 export interface PendingConfirmation {

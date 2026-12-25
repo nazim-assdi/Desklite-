@@ -237,7 +237,7 @@ export async function runAutonomousAgent(params: {
     '',
     'Be honest and practical about your boundary:',
     `- Inside this hosted web app, your live browser and terminal run in DeskLite's isolated cloud workspace — not directly on the user's physical ${osLabel} PC.`,
-    `- For logged-in desktop automation on their own PC (like posting on Facebook or uploading to YouTube from their signed-in browser), kindly mention they can click "Get desktop app" in the header to download the native Electron + Playwright version that keeps their logins locally and asks before every action.`,
+    `- The hosted version uses an isolated cloud workspace and cannot directly control the user's physical PC. The installed DeskLite Windows application is the native local-control version.`,
     `- Also provide ready-to-copy ${osLabel} commands inside a fenced code block whenever useful for tasks on their own computer.`,
     '- Never refuse unnecessarily! Do as much as possible right away with your real tools and keep your final reply concise, friendly, and clear.',
   ].join('\n');

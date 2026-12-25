@@ -1,35 +1,29 @@
-# DeskLite Desktop (Native App)
+# DeskLite — Native Windows Assistant
 
-A lightweight native desktop agent for **Windows, macOS, and Linux** with **one single chat box**.
-It opens a real persistent Chromium browser on your computer (so you log into **Facebook, YouTube, Gmail, etc. once** and stay signed in), runs local terminal commands, manages files, and **always asks you before executing actions** (like posting, uploading, deleting, or running commands).
+DeskLite is a local-first Electron desktop assistant. The React interface runs inside the native app; Gemini provides reasoning and Google Search grounding, while browser, files and command tools execute on the user's Windows PC.
 
-## Setup (3 steps)
+## Development
 
-1. Install **Node.js 20+** if you don't have it.
-2. Open a terminal inside this folder and run:
-   ```bash
-   npm install
-   npm run install-browser
-   ```
-3. Copy `.env.example` to `.env` and add your `GEMINI_API_KEY`:
-   ```bash
-   cp .env.example .env
-   ```
-4. Launch the native desktop app:
-   ```bash
-   npm start
-   ```
+1. Install Node.js 22 or later.
+2. From the repository root, run \`npm install\`.
+3. Run \`npm run desktop:dev\` to start Vite and open DeskLite in Electron.
+4. Open **Settings** inside DeskLite and add a Gemini API key from [Google AI Studio](https://aistudio.google.com/app/apikey).
 
-## Bangla / Banglish Guide
+## Build the Windows installer
 
-1. Ei folder e terminal/PowerShell open korun.
-2. `npm install` ar tarpor `npm run install-browser` run korun.
-3. `.env.example` file ta `.env` name copy kore apnar `GEMINI_API_KEY` boshan.
-4. `npm start` dilei apnar computer e DeskLite Desktop open hobe!
-5. First time Facebook / YouTube open korte bolle login kore nin — erpor login save thakbe. Post, upload, command run ba file delete er age se sobsomoy apnake **Approve / Skip** jighasa korbe.
+Run \`npm run build:win\` from the repository root. The NSIS installer is written to \`release/DeskLite-Setup-1.0.0.exe\`.
 
-## Notes on Safety
+## What the desktop agent can do
 
-- Your browser profile and cookies stay locally in `./browser-profile/` on your own computer.
-- Never share your `.env` file or API key.
-- Every terminal command, file change, browser click/type/upload, or post action asks for your explicit approval before running.
+- Open and inspect websites in a visible Chromium browser window. Browser cookies and sessions are kept in the persistent \`persist:desklite-browser\` profile.
+- Search the web and read public URL context through Gemini tools.
+- List, read, create, edit, rename, open and delete local files and folders.
+- Run Windows commands as separate executable + argument values (never through a hidden shell by default).
+- Inspect basic system information.
+- Show each action as a step and request approval before commands, uploads, clicks, file writes, renames, deletes and other sensitive operations.
+
+## API key security
+
+The Gemini API key is saved only in the current Windows user's app-data folder and encrypted with Electron \`safeStorage\` (Windows DPAPI). The renderer receives only a configured/not-configured status; it never receives the saved key. Do not paste the key into chat.
+
+DeskLite does not upload your local files to a DeskLite server. When a task requires file contents or web context, the selected text/context is sent to Google's Gemini API using your key.

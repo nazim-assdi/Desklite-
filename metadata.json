@@ -1,6 +1,12 @@
 {
   "name": "DeskLite",
-  "description": "A lightweight computer task hub for AI web browsing, sandboxed command execution, OS command generation, workspace file management, and daily utilities.",
+  "description": "A local-first Windows AI desktop assistant for browser automation, local files and folders, approved command execution, and Gemini-powered research.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": [
+    "Native Windows desktop assistant",
+    "Local browser automation",
+    "Local file management",
+    "Approved command execution",
+    "Gemini AI and Google Search"
+  ]
 }

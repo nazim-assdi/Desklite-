@@ -9,7 +9,13 @@ import {
   RotateCcw,
   Square,
   Sun,
+  KeyRound,
+  Settings,
+  X,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
+import type { DesktopEvent } from './utils/desktop';
 import { RichText } from './components/RichText';
 import { AgentStepList } from './components/AgentStepList';
 import { isSafeHref } from './utils/urlSafety';
@@ -99,6 +105,16 @@ export default function App() {
     readJson<boolean>('desklite.askFirst', true),
   );
   const [toast, setToast] = useState<string | null>(null);
+  const isDesktop = typeof window !== 'undefined' && Boolean(window.desklite);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [apiKeyInput, setApiKeyInput] = useState('');
+  const [apiKeySaved, setApiKeySaved] = useState(false);
+  const [secureStorageAvailable, setSecureStorageAvailable] = useState(true);
+  const [apiKeyVisible, setApiKeyVisible] = useState(false);
+  const [apiKeyStatus, setApiKeyStatus] = useState('');
+  const [apiKeyTesting, setApiKeyTesting] = useState(false);
+  const [settingsSaving, setSettingsSaving] = useState(false);
+  const [modelId, setModelId] = useState('gemini-helium');
 
   const abortRef = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -134,7 +150,11 @@ export default function App() {
     try {
       const toStore = messages
         .filter((m) => !m.streaming)
-        .slice(-30);
+        .slice(-30)
+        .map((message) => ({
+          ...message,
+          steps: message.steps?.map(({ imageDataUrl: _imageDataUrl, ...step }) => step),
+        }));
       window.localStorage.setItem('desklite.agentChat', JSON.stringify(toStore));
     } catch {
       // ignore
@@ -145,7 +165,68 @@ export default function App() {
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages, running]);
 
+  useEffect(() => {
+    const api = window.desklite;
+    if (!api) return;
+    let active = true;
+    api.getSettings().then((settings) => {
+      if (!active) return;
+      setApiKeySaved(settings.apiKeyConfigured);
+      setModelId(settings.model || 'gemini-helium');
+      setSecureStorageAvailable(settings.secureStorageAvailable);
+    }).catch((error) => {
+      if (active) setApiKeyStatus(error instanceof Error ? error.message : 'Could not load settings.');
+    });
+
+    const unsubscribe = api.onEvent((evt: DesktopEvent) => {
+      if (evt.type === 'step' && evt.step) {
+        setMessages((prev) => prev.map((message) => {
+          if (!message.streaming) return message;
+          const steps = message.steps ?? [];
+          const index = steps.findIndex((step) => step.id === evt.step!.id);
+          return {
+            ...message,
+            steps: index < 0 ? [...steps, evt.step!] : steps.map((step) => step.id === evt.step!.id ? evt.step! : step),
+          };
+        }));
+      } else if (evt.type === 'confirm' && evt.confirmation) {
+        setMessages((prev) => prev.map((message) => {
+          if (!message.streaming) return message;
+          const current = message.confirmations ?? [];
+          if (current.some((item) => item.approvalId === evt.confirmation!.approvalId)) return message;
+          return { ...message, confirmations: [...current, { ...evt.confirmation!, status: 'pending' }] };
+        }));
+      } else if (evt.type === 'reply') {
+        setMessages((prev) => prev.map((message) => message.streaming
+          ? {
+              ...message,
+              content: evt.content ?? '',
+              sources: Array.isArray(evt.sources) ? evt.sources : [],
+              suggestedCommands: Array.isArray(evt.suggestedCommands) ? evt.suggestedCommands : [],
+              streaming: false,
+            }
+          : message));
+      } else if (evt.type === 'error') {
+        setMessages((prev) => prev.map((message) => message.streaming
+          ? { ...message, content: evt.message || 'Something went wrong.', error: true, streaming: false }
+          : message));
+      } else if (evt.type === 'done') {
+        setRunning(false);
+        setMessages((prev) => prev.map((message) => message.streaming
+          ? { ...message, streaming: false, content: message.content || 'Finished.' }
+          : message));
+        window.setTimeout(() => inputRef.current?.focus(), 40);
+      }
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
   const stopRun = () => {
+    if (window.desklite) void window.desklite.stopTask();
     abortRef.current?.abort();
     abortRef.current = null;
     setRunning(false);
@@ -200,6 +281,18 @@ export default function App() {
 
     setMessages((prev) => [...prev, userMsg, placeholderMsg]);
     setRunning(true);
+
+    if (window.desklite) {
+      try {
+        await window.desklite.sendTask({ prompt, targetOs, history, askFirst });
+      } catch (err) {
+        setMessages((prev) => prev.map((message) => message.id === assistantId
+          ? { ...message, content: err instanceof Error ? err.message : 'Unable to start DeskLite.', error: true, streaming: false }
+          : message));
+        setRunning(false);
+      }
+      return;
+    }
 
     const controller = new AbortController();
     abortRef.current = controller;
@@ -349,11 +442,15 @@ export default function App() {
       ),
     );
     try {
-      await fetch('/api/agent/confirm', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ approvalId, approved }),
-      });
+      if (window.desklite) {
+        await window.desklite.replyConfirm(approvalId, approved);
+      } else {
+        await fetch('/api/agent/confirm', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ approvalId, approved }),
+        });
+      }
     } catch {
       notify('Could not send approval response');
     }
@@ -372,15 +469,69 @@ export default function App() {
     window.setTimeout(() => inputRef.current?.focus(), 40);
   };
 
+  const saveDesktopSettings = async () => {
+    if (!window.desklite) return;
+    setSettingsSaving(true);
+    setApiKeyStatus('');
+    try {
+      const result = await window.desklite.saveSettings({
+        apiKey: apiKeyInput.trim() || undefined,
+        model: modelId.trim() || 'gemini-helium',
+      });
+      setApiKeyInput('');
+      setApiKeySaved(result.apiKeyConfigured);
+      setModelId(result.model || 'gemini-helium');
+      setApiKeyStatus('Settings saved. The API key is stored encrypted on this PC.');
+    } catch (error) {
+      setApiKeyStatus(error instanceof Error ? error.message : 'Could not save settings.');
+    } finally {
+      setSettingsSaving(false);
+    }
+  };
+
+  const testDesktopSettings = async () => {
+    if (!window.desklite) return;
+    setApiKeyTesting(true);
+    setApiKeyStatus('');
+    try {
+      await window.desklite.testApiKey({ apiKey: apiKeyInput.trim() || undefined, model: modelId.trim() || 'gemini-helium' });
+      setApiKeyStatus('Connection successful. Gemini is ready.');
+    } catch (error) {
+      setApiKeyStatus(error instanceof Error ? error.message : 'Gemini connection failed.');
+    } finally {
+      setApiKeyTesting(false);
+    }
+  };
+
+  const clearDesktopKey = async () => {
+    if (!window.desklite) return;
+    if (!window.confirm('Remove the saved Gemini API key from this PC?')) return;
+    try {
+      await window.desklite.clearApiKey();
+      setApiKeySaved(false);
+      setApiKeyInput('');
+      setApiKeyStatus('Saved API key removed.');
+    } catch (error) {
+      setApiKeyStatus(error instanceof Error ? error.message : 'Could not remove API key.');
+    }
+  };
+
   return (
     <div className="flex flex-col h-screen w-full overflow-hidden bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       {/* Minimal single-row header — no sidebar, no tabs */}
       <header className="h-14 px-4 sm:px-6 flex items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0">
-        <span className="text-[17px] font-bold tracking-tight text-slate-900 dark:text-slate-50 whitespace-nowrap shrink-0">
-          DeskLite
-        </span>
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-[17px] font-bold tracking-tight text-slate-900 dark:text-slate-50 whitespace-nowrap shrink-0">DeskLite</span>
+          {isDesktop && <span className="hidden sm:inline-flex text-[9px] font-semibold tracking-[0.14em] px-2 py-1 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">LOCAL DESKTOP</span>}
+        </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {isDesktop && (
+            <button type="button" onClick={() => { setApiKeyStatus(''); setSettingsOpen(true); }} className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Open DeskLite settings">
+              <KeyRound className="w-3.5 h-3.5" /><span className="hidden sm:inline">Settings</span>
+              <span className={apiKeySaved ? "w-1.5 h-1.5 rounded-full bg-emerald-500" : "w-1.5 h-1.5 rounded-full bg-amber-500"} />
+            </button>
+          )}
           {messages.length > 0 && (
             <button
               type="button"
@@ -409,8 +560,18 @@ export default function App() {
           {messages.length === 0 ? (
             <div className="min-h-[60vh] flex flex-col items-center justify-center py-6">
               <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-900 dark:text-slate-50 text-center text-balance">
-                Just tell me what to do.
+                Your desktop, ready to help.
               </h1>
+              <p className="mt-3 max-w-md text-sm text-center leading-relaxed text-slate-500 dark:text-slate-400">
+                {isDesktop
+                  ? 'Ask DeskLite to browse websites, organize files, run Windows tasks and help with everyday work. Sensitive actions always ask first.'
+                  : 'Ask for help with research, browsing, files and everyday tasks.'}
+              </p>
+              {isDesktop && !apiKeySaved && (
+                <button type="button" onClick={() => setSettingsOpen(true)} className="mt-5 inline-flex items-center gap-2 rounded-lg bg-blue-600 hover:bg-blue-700 px-4 py-2.5 text-sm font-medium text-white">
+                  <KeyRound className="w-4 h-4" /> Set up Gemini
+                </button>
+              )}
             </div>
           ) : (
             <div className="space-y-5">
@@ -530,7 +691,7 @@ export default function App() {
                     if (!running) void sendTask(input);
                   }
                 }}
-                placeholder="Type your message..."
+                placeholder={isDesktop ? "Ask DeskLite to work on this PC..." : "Type your message..."}
                 className="flex-1 resize-none bg-transparent px-2.5 py-1.5 text-[14.5px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none max-h-40"
               />
               {running ? (
@@ -563,12 +724,53 @@ export default function App() {
                   onChange={(e) => setAskFirst(e.target.checked)}
                   className="accent-blue-600"
                 />
-                <span>Ask before acting</span>
+                <span>{isDesktop ? 'Ask before routine actions too' : 'Ask before acting'}</span>
               </label>
             </div>
           </form>
         </div>
       </main>
+
+      {settingsOpen && isDesktop && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="DeskLite settings" onMouseDown={(event) => { if (event.target === event.currentTarget) setSettingsOpen(false); }}>
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-800">
+              <div>
+                <h2 className="text-base font-semibold text-slate-900 dark:text-slate-50">DeskLite Settings</h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Configure Gemini for your local desktop assistant.</p>
+              </div>
+              <button type="button" onClick={() => setSettingsOpen(false)} className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Close settings"><X className="w-4 h-4" /></button>
+            </div>
+            <div className="p-5 space-y-4">
+              <div className="space-y-1.5">
+                <label htmlFor="desklite-api-key" className="text-xs font-semibold text-slate-700 dark:text-slate-300">Gemini API key</label>
+                <div className="flex gap-2">
+                  <input id="desklite-api-key" type={apiKeyVisible ? 'text' : 'password'} value={apiKeyInput} onChange={(event) => setApiKeyInput(event.target.value)} autoComplete="off" spellCheck={false} placeholder={apiKeySaved ? 'Key saved — enter a new key to replace it' : 'Paste your Gemini API key'} className="min-w-0 flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20" />
+                  <button type="button" onClick={() => setApiKeyVisible((value) => !value)} className="px-3 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300" aria-label={apiKeyVisible ? 'Hide API key' : 'Show API key'}>
+                    {apiKeyVisible ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">{apiKeySaved ? 'A key is saved securely on this PC. It is never shown again.' : 'Get a key from Google AI Studio. DeskLite stores it encrypted using Windows protected storage.'}</p>
+                {!secureStorageAvailable && <p className="text-xs text-rose-600 dark:text-rose-400">Protected key storage is unavailable. DeskLite will not save the key in plain text.</p>}
+              </div>
+              <div className="space-y-1.5">
+                <label htmlFor="desklite-model" className="text-xs font-semibold text-slate-700 dark:text-slate-300">Gemini model ID</label>
+                <input id="desklite-model" value={modelId} onChange={(event) => setModelId(event.target.value)} placeholder="gemini-helium" className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2.5 text-sm font-mono outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20" />
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">Default: gemini-helium. Change this only to a model your API key can access.</p>
+              </div>
+              {apiKeyStatus && <p role="status" className="text-xs rounded-lg bg-slate-50 dark:bg-slate-800 px-3 py-2 text-slate-700 dark:text-slate-300">{apiKeyStatus}</p>}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <div className="flex items-center gap-2">
+                  {apiKeySaved && <button type="button" onClick={() => void clearDesktopKey()} className="text-xs font-medium text-rose-600 hover:text-rose-700 dark:text-rose-400">Remove saved key</button>}
+                  <button type="button" onClick={() => void testDesktopSettings()} disabled={apiKeyTesting || (!apiKeySaved && !apiKeyInput.trim())} className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-40">{apiKeyTesting ? 'Testing…' : 'Test connection'}</button>
+                </div>
+                <button type="button" onClick={() => void saveDesktopSettings()} disabled={settingsSaving || (!apiKeySaved && !apiKeyInput.trim()) || !secureStorageAvailable} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-xs font-semibold text-white disabled:opacity-40">{settingsSaving ? 'Saving…' : 'Save settings'}</button>
+              </div>
+              <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer" className="inline-flex text-xs text-blue-600 dark:text-blue-400 hover:underline">Get a Gemini API key <ExternalLink className="ml-1 w-3 h-3" /></a>
+            </div>
+          </div>
+        </div>
+      )}
 
       {toast && (
         <div
