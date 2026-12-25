@@ -196,9 +196,13 @@ export default function App() {
           if (current.some((item) => item.approvalId === evt.confirmation!.approvalId)) return message;
           return { ...message, confirmations: [...current, { ...evt.confirmation!, status: 'pending' }] };
         }));
+      } else if (evt.type === 'fallback') {
+        setMessages((prev) => prev.map((message) => message.streaming
+          ? { ...message, content: '', sources: [], statusText: evt.message }
+          : message));
       } else if (evt.type === 'delta') {
         setMessages((prev) => prev.map((message) => message.streaming
-          ? { ...message, content: message.content + evt.content }
+          ? { ...message, content: message.content + evt.content, statusText: undefined }
           : message));
       } else if (evt.type === 'reply') {
         setMessages((prev) => prev.map((message) => message.streaming
@@ -208,11 +212,12 @@ export default function App() {
               sources: Array.isArray(evt.sources) ? evt.sources : [],
               suggestedCommands: Array.isArray(evt.suggestedCommands) ? evt.suggestedCommands : [],
               streaming: false,
+              statusText: undefined,
             }
           : message));
       } else if (evt.type === 'error') {
         setMessages((prev) => prev.map((message) => message.streaming
-          ? { ...message, content: evt.message || 'Something went wrong.', error: true, streaming: false }
+          ? { ...message, content: evt.message || 'Something went wrong.', error: true, streaming: false, statusText: undefined }
           : message));
       } else if (evt.type === 'done') {
         setRunning(false);
@@ -499,8 +504,11 @@ export default function App() {
     setApiKeyTesting(true);
     setApiKeyStatus('');
     try {
-      await window.desklite.testApiKey({ apiKey: apiKeyInput.trim() || undefined, model: modelId.trim() || 'gemini-helium' });
-      setApiKeyStatus('Connection successful. Gemini is ready.');
+      const requestedModel = modelId.trim() || 'gemini-helium';
+      const result = await window.desklite.testApiKey({ apiKey: apiKeyInput.trim() || undefined, model: requestedModel });
+      setApiKeyStatus(result.model === requestedModel
+        ? 'Connection successful. Gemini is ready.'
+        : 'Primary model unavailable; connection succeeded with fallback ' + result.model + '.');
     } catch (error) {
       setApiKeyStatus(error instanceof Error ? error.message : 'Gemini connection failed.');
     } finally {
@@ -605,9 +613,9 @@ export default function App() {
                       {msg.streaming && !msg.content ? (
                         <div className="space-y-2 animate-pulse" aria-live="polite" aria-label="Working on your task">
                           <p className="text-xs text-slate-500 dark:text-slate-400">
-                            {msg.steps && msg.steps.length > 0
+                            {msg.statusText || (msg.steps && msg.steps.length > 0
                               ? 'Finishing response...'
-                              : 'Thinking and picking tools...'}
+                              : 'Thinking and picking tools...')}
                           </p>
                           <div className="h-3.5 w-3/4 rounded bg-slate-200 dark:bg-slate-800" />
                           <div className="h-3.5 w-1/2 rounded bg-slate-200 dark:bg-slate-800" />
@@ -767,7 +775,7 @@ export default function App() {
               <div className="space-y-1.5">
                 <label htmlFor="desklite-model" className="text-xs font-semibold text-slate-700 dark:text-slate-300">Gemini model ID</label>
                 <input id="desklite-model" value={modelId} onChange={(event) => setModelId(event.target.value)} placeholder="gemini-helium" className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2.5 text-sm font-mono outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20" />
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">Default: gemini-helium. Change this only to a model your API key can access.</p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">Primary model. If it hits a model-specific quota/rate limit or becomes unavailable, DeskLite automatically tries Gemini 3.5 Flash-Lite and Gemini 4 Hydrogen. Project-wide daily quotas and billing caps still apply.</p>
               </div>
               {apiKeyStatus && <p role="status" className="text-xs rounded-lg bg-slate-50 dark:bg-slate-800 px-3 py-2 text-slate-700 dark:text-slate-300">{apiKeyStatus}</p>}
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">

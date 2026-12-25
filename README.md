@@ -21,13 +21,14 @@ npm install
 npm run build:win
 \`\`\`
 
-The Windows NSIS installer is generated in \`release/\` as \`DeskLite-Setup-1.0.0.exe\`.
+The Windows NSIS installer is generated in \`release/\` as \`DeskLite-Setup-1.0.3.exe\`.
 
 A GitHub Actions workflow also builds the Windows installer on pushes to \`main\` and manual workflow runs. Download the generated \`DeskLite-Windows-Installer\` artifact from the workflow run.
 
 ## Desktop capabilities
 
 - **AI chat and research:** Gemini Interactions API, Google Search grounding and URL context.
+- **Automatic model fallback:** if the selected model hits a model-specific quota/rate limit, is unavailable, or is temporarily overloaded, DeskLite tries Gemini 3.5 Flash-Lite and Gemini 4 Hydrogen. Project-wide quota and billing restrictions still apply.
 - **Browser automation:** Open pages in a visible Chromium window and inspect text and controls. Browser cookies and sign-in sessions are saved in a persistent local browser profile.
 - **Local file manager tools:** List folders, read text files, create folders, write files, rename/move and delete files, and open local items in their default Windows app.
 - **Windows terminal:** Launch a program with an executable and an argument array. Commands are never run through an implicit shell.

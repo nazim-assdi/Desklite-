@@ -12,6 +12,7 @@ export type DesktopEvent =
   | { type: 'confirm'; confirmation: Omit<PendingConfirmation, 'status'> & { status?: PendingConfirmation['status'] } }
   | { type: 'reply'; content: string; sources?: CitationSource[]; suggestedCommands?: SuggestedCommand[] }
   | { type: 'delta'; content: string }
+  | { type: 'fallback'; message: string; fromModel: string; toModel: string }
   | { type: 'error'; message: string }
   | { type: 'done' };
 

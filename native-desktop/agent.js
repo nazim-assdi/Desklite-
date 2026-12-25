@@ -6,6 +6,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { shell } from 'electron';
 import { GoogleGenAI } from '@google/genai';
+import { DEFAULT_GEMINI_MODEL, getGeminiFallbackReason, getGeminiModelFallbackChain } from './model-fallback.js';
 import {
   openBrowser,
   readBrowserPage,
@@ -30,24 +31,32 @@ function normalizeLocalPath(rawPath) {
 }
 
 function formatApiError(error) {
+  if (error?.code === 'GEMINI_FALLBACK_EXHAUSTED') {
+    return String(error.message || 'All configured Gemini fallback models failed.');
+  }
+
   const rawMessage = error instanceof Error ? error.message : String(error);
   const nestedMessage =
     error?.error?.error?.message ||
     error?.error?.message ||
     error?.cause?.message ||
     rawMessage;
-  const detail = String(nestedMessage || rawMessage).replace(/\\s+/g, ' ').slice(0, 700);
+  const detail = String(nestedMessage || rawMessage).replace(/\s+/g, ' ').slice(0, 900);
   const status = Number(error?.status || error?.statusCode || error?.error?.code || 0);
 
-  if (/API_KEY_INVALID|invalid api key/i.test(detail)) return 'Gemini API key is invalid. Open Settings and check the saved key.';
-  if (/PERMISSION_DENIED|403|not authorized/i.test(detail)) return 'Gemini denied access to this model. Check model access and your API key.';
-  if (status === 429 || /RESOURCE_EXHAUSTED|429|quota|too_many_requests/i.test(detail)) {
-    return 'Gemini limit reached (HTTP 429). ' + detail + ' Check your active project at https://aistudio.google.com/rate-limit. DeskLite will not retry a hard quota failure automatically.';
+  if (/API_KEY_INVALID|invalid api key|api key not valid|UNAUTHENTICATED/i.test(detail)) {
+    return 'Gemini API key is invalid. Open Settings and check the saved key.';
   }
-  if (status === 503 || /high demand|overloaded|temporarily unavailable/i.test(detail)) {
-    return 'Gemini is temporarily busy. Try again shortly. ' + detail;
+  if (status === 429 || /RESOURCE_EXHAUSTED|429|quota|rate.?limit|too_many_requests/i.test(detail)) {
+    return 'Gemini quota or rate limit reached. DeskLite could not switch to an available fallback model. Check https://aistudio.google.com/rate-limit and your project billing limits.';
   }
-  if (/NOT_FOUND|404/i.test(detail)) return 'The selected Gemini model was not found or is not available for this API key. Change the model in Settings.';
+  if (status === 503 || status === 529 || /high demand|overloaded|temporarily unavailable/i.test(detail)) {
+    return 'Gemini is temporarily busy and no fallback model was available. Try again shortly. ' + detail;
+  }
+  if (/PERMISSION_DENIED|403|not authorized/i.test(detail)) {
+    return 'Gemini denied access to the selected model and its fallbacks. Check model access and your API key.';
+  }
+  if (/NOT_FOUND|404/i.test(detail)) return 'The selected Gemini model was not found. DeskLite tried its compatible fallback models, but none were available.';
   return detail.slice(0, 1200) || 'DeskLite could not complete this task.';
 }
 
@@ -148,6 +157,45 @@ async function createStreamedInteraction(ai, request, emit) {
     steps: completedSteps,
     output_text: typeof interaction?.output_text === 'string' ? interaction.output_text : outputText,
   };
+}
+
+async function createInteractionWithFallback(ai, request, preferredModel, emit, signal) {
+  const candidates = getGeminiModelFallbackChain(preferredModel);
+  const failures = [];
+
+  for (let index = 0; index < candidates.length; index++) {
+    if (signal?.aborted) throw new Error('Task stopped by the user.');
+
+    const currentModel = candidates[index];
+    try {
+      const interaction = await createStreamedInteraction(ai, { ...request, model: currentModel }, emit);
+      return { interaction, model: currentModel };
+    } catch (error) {
+      const reason = getGeminiFallbackReason(error);
+      if (!reason) throw error;
+
+      failures.push({ model: currentModel, reason });
+      const nextModel = candidates[index + 1];
+      if (!nextModel) {
+        const summary = failures.map((failure) => failure.model + ' (' + failure.reason + ')').join('; ');
+        const exhausted = new Error(
+          'All compatible Gemini models failed: ' + summary +
+          '. A project-wide daily quota, spend cap, or billing restriction can affect every model. Check https://aistudio.google.com/rate-limit and your AI Studio usage/billing page.'
+        );
+        exhausted.code = 'GEMINI_FALLBACK_EXHAUSTED';
+        throw exhausted;
+      }
+
+      emit({
+        type: 'fallback',
+        fromModel: currentModel,
+        toModel: nextModel,
+        message: currentModel + ' hit a ' + reason + '; switching to ' + nextModel + '.',
+      });
+    }
+  }
+
+  throw new Error('No compatible Gemini model was available.');
 }
 
 function summarizeToolResult(response) {
@@ -517,16 +565,15 @@ export async function runDesktopAgent({ prompt, history = [], emit, requestAppro
   const ai = new GoogleGenAI({ apiKey, httpOptions: {
       headers: { 'User-Agent': 'desklite-desktop' },
       retryOptions: {
-        attempts: 2,
-        initialDelay: 0.8,
-        maxDelay: 3,
-        expBase: 2,
-        jitter: 0.25,
-        // Fail fast on quota exhaustion (429); retry only transient network/server errors.
+        // Model fallback handles quota and service errors; avoid long nested retries.
+        attempts: 1,
+        initialDelay: 0,
+        maxDelay: 0.2,
         httpStatusCodes: [408, 500, 502, 503, 504, 529],
       },
     } });
-  const selectedModel = String(model || 'gemini-helium');
+  const selectedModel = String(model || DEFAULT_GEMINI_MODEL);
+  let activeModel = selectedModel;
   const systemInstruction = [
     'You are DeskLite, a careful native Windows computer assistant. The browser, files and terminal tools operate on the user computer, not a cloud sandbox.',
     'Reply naturally in the same language as the user: Bangla, Banglish or English.',
@@ -575,14 +622,18 @@ export async function runDesktopAgent({ prompt, history = [], emit, requestAppro
             ...previousRoundResults,
             { type: 'user_input', content: [{ type: 'text', text: continuationText }] },
           ];
-      const interaction = await createStreamedInteraction(ai, {
-        model: selectedModel,
+      const response = await createInteractionWithFallback(ai, {
         input: requestInput,
         system_instruction: systemInstruction,
         tools: TOOLS,
         store: false,
-        generation_config: { thinking_level: 'low', max_output_tokens: 3072 },
-      }, emit);
+        generation_config: {
+          thinking_level: activeModel === 'gemini-3.5-flash-lite' ? 'minimal' : 'low',
+          max_output_tokens: 3072,
+        },
+      }, activeModel, emit, signal);
+      activeModel = response.model;
+      const interaction = response.interaction;
       for (const source of extractCitations(interaction)) {
         if (!emittedUrls.has(source.url)) { emittedUrls.add(source.url); citations.push(source); }
       }

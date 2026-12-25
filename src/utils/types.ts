@@ -43,6 +43,7 @@ export interface ChatMessage {
   suggestedCommands?: SuggestedCommand[];
   error?: boolean;
   streaming?: boolean;
+  statusText?: string;
 }
 
 export interface FileEntry {

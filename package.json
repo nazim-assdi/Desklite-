@@ -1,7 +1,7 @@
 {
   "name": "desklite",
   "private": true,
-  "version": "1.0.2",
+  "version": "1.0.3",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
@@ -13,7 +13,7 @@
     "preview": "vite preview",
     "clean": "node -e \"for (const dir of ['dist','release']) require('node:fs').rmSync(dir,{recursive:true,force:true})\"",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/utils/commandSafety.test.ts src/utils/utilities.test.ts server/browser.test.ts server/paths.test.ts server/zip.test.ts",
+    "test": "tsx --test src/utils/commandSafety.test.ts src/utils/utilities.test.ts server/browser.test.ts server/paths.test.ts server/zip.test.ts native-desktop/model-fallback.test.js",
     "start": "tsx server.ts",
     "desktop:dev": "concurrently -k \"vite --host 127.0.0.1\" \"wait-on http://127.0.0.1:5173 && electron . --dev\""
   },

@@ -5,10 +5,11 @@ import fs from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI } from '@google/genai';
 import { runDesktopAgent } from './agent.js';
+import { DEFAULT_GEMINI_MODEL, getGeminiFallbackReason, getGeminiModelFallbackChain } from './model-fallback.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SETTINGS_PATH = () => path.join(app.getPath('userData'), 'settings.json');
-const DEFAULT_MODEL = 'gemini-helium';
+const DEFAULT_MODEL = DEFAULT_GEMINI_MODEL;
 let mainWindow = null;
 let currentAbort = null;
 const pendingApprovals = new Map();
@@ -111,17 +112,27 @@ ipcMain.handle('settings:test-key', async (_event, payload = {}) => {
   const ai = new GoogleGenAI({ apiKey, httpOptions: {
       headers: { 'User-Agent': 'desklite-desktop' },
       retryOptions: {
-        attempts: 2,
-        initialDelay: 0.8,
-        maxDelay: 3,
-        expBase: 2,
-        jitter: 0.25,
-        // Fail fast on quota exhaustion (429); retry only transient network/server errors.
+        attempts: 1,
+        initialDelay: 0,
+        maxDelay: 0.2,
         httpStatusCodes: [408, 500, 502, 503, 504, 529],
       },
     } });
-  await ai.models.generateContent({ model, contents: 'Reply with the single word OK.' });
-  return { ok: true, model };
+  const failures = [];
+  for (const candidate of getGeminiModelFallbackChain(model)) {
+    try {
+      await ai.interactions.create({ model: candidate, input: 'Reply with the single word OK.' });
+      return { ok: true, model: candidate };
+    } catch (error) {
+      const reason = getGeminiFallbackReason(error);
+      if (!reason) throw error;
+      failures.push(candidate + ' (' + reason + ')');
+    }
+  }
+  throw new Error(
+    'No Gemini model passed the connection test: ' + failures.join('; ') +
+    '. Check your API key, model access, quota and billing at https://aistudio.google.com/rate-limit.'
+  );
 });
 
 ipcMain.handle('agent:run', async (_event, payload = {}) => {
