@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f8fafc" />
     <title>DeskLite — Native AI Desktop Assistant</title>
     <meta name="description" content="A local-first AI assistant for Windows that can browse websites, manage files and folders, and run approved computer tasks." />
     <meta property="og:title" content="DeskLite — AI Computer Assistant & Lite Workbench" />
@@ -12,10 +13,17 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <style>
+      #desklite-boot { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; background: #f8fafc; color: #334155; font: 500 14px system-ui, sans-serif; }
+      #desklite-boot .boot-card { display: flex; align-items: center; gap: 12px; padding: 18px 22px; border: 1px solid #e2e8f0; border-radius: 14px; background: #fff; box-shadow: 0 12px 40px rgba(15, 23, 42, .08); }
+      #desklite-boot .boot-dot { width: 9px; height: 9px; border-radius: 50%; background: #2563eb; box-shadow: 0 0 0 5px rgba(37, 99, 235, .12); }
+    </style>
   </head>
   <body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 antialiased">
     <div id="root"></div>
+    <div id="desklite-boot" role="status" aria-live="polite">
+      <div class="boot-card"><span class="boot-dot"></span><span>Starting DeskLite…</span></div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
-
