@@ -11,6 +11,7 @@ export type DesktopEvent =
   | { type: 'step'; step: AgentStep }
   | { type: 'confirm'; confirmation: Omit<PendingConfirmation, 'status'> & { status?: PendingConfirmation['status'] } }
   | { type: 'reply'; content: string; sources?: CitationSource[]; suggestedCommands?: SuggestedCommand[] }
+  | { type: 'delta'; content: string }
   | { type: 'error'; message: string }
   | { type: 'done' };
 

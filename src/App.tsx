@@ -196,6 +196,10 @@ export default function App() {
           if (current.some((item) => item.approvalId === evt.confirmation!.approvalId)) return message;
           return { ...message, confirmations: [...current, { ...evt.confirmation!, status: 'pending' }] };
         }));
+      } else if (evt.type === 'delta') {
+        setMessages((prev) => prev.map((message) => message.streaming
+          ? { ...message, content: message.content + evt.content }
+          : message));
       } else if (evt.type === 'reply') {
         setMessages((prev) => prev.map((message) => message.streaming
           ? {
@@ -276,8 +280,8 @@ export default function App() {
 
     const history = messages
       .filter((m) => !m.error && !m.streaming && m.content)
-      .slice(-6)
-      .map((m) => ({ role: m.role, content: m.content }));
+      .slice(-4)
+      .map((m) => ({ role: m.role, content: m.content.slice(0, 1100) }));
 
     setMessages((prev) => [...prev, userMsg, placeholderMsg]);
     setRunning(true);
@@ -754,6 +758,9 @@ export default function App() {
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">{apiKeySaved ? 'Your API key is encrypted on this PC and hidden. It is never sent back to the screen.' : 'Your key is stored encrypted with Windows protected storage after you save it.'}</p>
                 <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline">
                   Create a Gemini API key <ExternalLink className="w-3 h-3" />
+                </a>
+                <a href="https://aistudio.google.com/rate-limit" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 dark:text-slate-400 hover:underline">
+                  Check Gemini quota and rate limits <ExternalLink className="w-3 h-3" />
                 </a>
                 {!secureStorageAvailable && <p className="text-xs text-rose-600 dark:text-rose-400">Protected key storage is unavailable. DeskLite will not save the key in plain text.</p>}
               </div>
