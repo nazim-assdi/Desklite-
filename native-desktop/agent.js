@@ -514,7 +514,18 @@ export async function runDesktopAgent({ prompt, history = [], emit, requestAppro
     return;
   }
 
-  const ai = new GoogleGenAI({ apiKey, httpOptions: { headers: { 'User-Agent': 'desklite-desktop' } } });
+  const ai = new GoogleGenAI({ apiKey, httpOptions: {
+      headers: { 'User-Agent': 'desklite-desktop' },
+      retryOptions: {
+        attempts: 2,
+        initialDelay: 0.8,
+        maxDelay: 3,
+        expBase: 2,
+        jitter: 0.25,
+        // Fail fast on quota exhaustion (429); retry only transient network/server errors.
+        httpStatusCodes: [408, 500, 502, 503, 504, 529],
+      },
+    } });
   const selectedModel = String(model || 'gemini-helium');
   const systemInstruction = [
     'You are DeskLite, a careful native Windows computer assistant. The browser, files and terminal tools operate on the user computer, not a cloud sandbox.',

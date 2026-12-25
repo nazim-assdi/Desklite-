@@ -108,7 +108,18 @@ ipcMain.handle('settings:test-key', async (_event, payload = {}) => {
     ? payload.model.trim()
     : settings.model || DEFAULT_MODEL;
   if (!apiKey) throw new Error('Add your Gemini API key first.');
-  const ai = new GoogleGenAI({ apiKey, httpOptions: { headers: { 'User-Agent': 'desklite-desktop' } } });
+  const ai = new GoogleGenAI({ apiKey, httpOptions: {
+      headers: { 'User-Agent': 'desklite-desktop' },
+      retryOptions: {
+        attempts: 2,
+        initialDelay: 0.8,
+        maxDelay: 3,
+        expBase: 2,
+        jitter: 0.25,
+        // Fail fast on quota exhaustion (429); retry only transient network/server errors.
+        httpStatusCodes: [408, 500, 502, 503, 504, 529],
+      },
+    } });
   await ai.models.generateContent({ model, contents: 'Reply with the single word OK.' });
   return { ok: true, model };
 });
