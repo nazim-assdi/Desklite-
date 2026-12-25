@@ -30,12 +30,135 @@ function normalizeLocalPath(rawPath) {
 }
 
 function formatApiError(error) {
-  const message = error instanceof Error ? error.message : String(error);
-  if (/API_KEY_INVALID|invalid api key/i.test(message)) return 'Gemini API key is invalid. Open Settings and check the saved key.';
-  if (/PERMISSION_DENIED|403|not authorized/i.test(message)) return 'Gemini denied access to this model. Check model access and your API key.';
-  if (/RESOURCE_EXHAUSTED|429|quota/i.test(message)) return 'Gemini quota or rate limit reached. Check your Google AI Studio usage and try again later.';
-  if (/NOT_FOUND|404/i.test(message)) return 'The selected Gemini model was not found or is not available for this API key. Change the model in Settings.';
-  return message.slice(0, 1200) || 'DeskLite could not complete this task.';
+  const rawMessage = error instanceof Error ? error.message : String(error);
+  const nestedMessage =
+    error?.error?.error?.message ||
+    error?.error?.message ||
+    error?.cause?.message ||
+    rawMessage;
+  const detail = String(nestedMessage || rawMessage).replace(/\\s+/g, ' ').slice(0, 700);
+  const status = Number(error?.status || error?.statusCode || error?.error?.code || 0);
+
+  if (/API_KEY_INVALID|invalid api key/i.test(detail)) return 'Gemini API key is invalid. Open Settings and check the saved key.';
+  if (/PERMISSION_DENIED|403|not authorized/i.test(detail)) return 'Gemini denied access to this model. Check model access and your API key.';
+  if (status === 429 || /RESOURCE_EXHAUSTED|429|quota|too_many_requests/i.test(detail)) {
+    return 'Gemini limit reached (HTTP 429). ' + detail + ' Check your active project at https://aistudio.google.com/rate-limit. DeskLite will not retry a hard quota failure automatically.';
+  }
+  if (status === 503 || /high demand|overloaded|temporarily unavailable/i.test(detail)) {
+    return 'Gemini is temporarily busy. Try again shortly. ' + detail;
+  }
+  if (/NOT_FOUND|404/i.test(detail)) return 'The selected Gemini model was not found or is not available for this API key. Change the model in Settings.';
+  return detail.slice(0, 1200) || 'DeskLite could not complete this task.';
+}
+
+async function createStreamedInteraction(ai, request, emit) {
+  const stream = await ai.interactions.create({ ...request, stream: true });
+  const steps = [];
+  let interaction = null;
+  let interactionId = null;
+  let outputText = '';
+  const argumentChunks = new Map();
+
+  for await (const event of stream) {
+    if (!event || typeof event !== 'object') continue;
+
+    if (event.event_type === 'interaction.created') {
+      interactionId = event.interaction?.id || interactionId;
+      continue;
+    }
+
+    if (event.event_type === 'step.start') {
+      const index = Number(event.index);
+      if (Number.isFinite(index)) steps[index] = { ...(event.step || {}) };
+      continue;
+    }
+
+    if (event.event_type === 'step.delta') {
+      const index = Number(event.index);
+      const step = Number.isFinite(index) ? (steps[index] ||= {}) : null;
+      const delta = event.delta || {};
+      if (!step) continue;
+
+      if (delta.type === 'text' && step.type === 'model_output') {
+        const text = String(delta.text || '');
+        if (!Array.isArray(step.content)) step.content = [];
+        let textBlock = step.content.find((block) => block?.type === 'text');
+        if (!textBlock) {
+          textBlock = { type: 'text', text: '' };
+          step.content.push(textBlock);
+        }
+        textBlock.text = String(textBlock.text || '') + text;
+        outputText += text;
+        if (text) emit({ type: 'delta', content: text });
+      } else if (delta.type === 'arguments_delta') {
+        argumentChunks.set(index, (argumentChunks.get(index) || '') + String(delta.arguments || ''));
+      }
+      continue;
+    }
+
+    if (event.event_type === 'step.stop') {
+      const index = Number(event.index);
+      if (Number.isFinite(index) && event.step && typeof event.step === 'object') {
+        steps[index] = { ...(steps[index] || {}), ...event.step };
+      }
+      continue;
+    }
+
+    if (event.event_type === 'interaction.completed') {
+      interaction = event.interaction || event;
+      interactionId = interaction?.id || interactionId;
+      continue;
+    }
+
+    if (event.event_type === 'error') {
+      const message = event.error?.message || event.message || 'Gemini streaming request failed.';
+      throw new Error(String(message));
+    }
+  }
+
+  const completedSteps = Array.isArray(interaction?.steps) && interaction.steps.length
+    ? interaction.steps
+    : steps.filter(Boolean);
+
+  for (let index = 0; index < completedSteps.length; index++) {
+    const step = completedSteps[index];
+    if (step?.type !== 'function_call') continue;
+
+    const rawArguments = argumentChunks.get(index);
+    if (rawArguments) {
+      try {
+        step.arguments = JSON.parse(rawArguments);
+      } catch {
+        throw new Error('Gemini returned incomplete tool-call arguments. Please retry the task.');
+      }
+    } else if (typeof step.arguments === 'string') {
+      try {
+        step.arguments = JSON.parse(step.arguments);
+      } catch {
+        throw new Error('Gemini returned invalid tool-call arguments. Please retry the task.');
+      }
+    } else if (!step.arguments || typeof step.arguments !== 'object') {
+      step.arguments = {};
+    }
+  }
+
+  return {
+    ...(interaction || {}),
+    id: interactionId,
+    steps: completedSteps,
+    output_text: typeof interaction?.output_text === 'string' ? interaction.output_text : outputText,
+  };
+}
+
+function summarizeToolResult(response) {
+  try {
+    const value = JSON.parse(response.result || '{}');
+    if (typeof value.content === 'string') value.content = value.content.slice(0, 260);
+    if (typeof value.text === 'string') value.text = value.text.slice(0, 260);
+    return JSON.stringify(value).slice(0, 600);
+  } catch {
+    return String(response.result || '').slice(0, 600);
+  }
 }
 
 function extractCitations(interaction) {
@@ -405,15 +528,18 @@ export async function runDesktopAgent({ prompt, history = [], emit, requestAppro
     'Use absolute paths for local file operations. List a folder first when you do not know the exact path. Read only the file content needed for the task.',
     'For command execution, use an executable plus an argument array. Do not put multiple commands into a shell string. Explain the purpose and working directory.',
     'Do not delete broadly or use recursive deletion unless the user directly requested the exact target. Never delete a drive root or system folders.',
+    'For ordinary questions, answer directly without calling tools. Use the fewest tools and rounds needed; never repeat a completed action. Prefer concise answers and avoid long internal deliberation.',
     'Keep actions focused, report limitations honestly, and give a concise summary of completed work.',
   ].join('\n');
 
   const safeHistory = Array.isArray(history)
-    ? history.filter((item) => (item.role === 'user' || item.role === 'assistant') && typeof item.content === 'string').slice(-8)
+    ? history.filter((item) => (item.role === 'user' || item.role === 'assistant') && typeof item.content === 'string').slice(-4)
     : [];
-  const historyText = safeHistory.map((item) => (item.role === 'user' ? 'User: ' : 'Assistant: ') + item.content.slice(0, 1800)).join('\n\n');
-  const initialPrompt = historyText ? 'Conversation context:\n' + historyText + '\n\nLatest request:\n' + prompt : String(prompt).trim();
-  let conversationSteps = [{ type: 'user_input', content: [{ type: 'text', text: initialPrompt }] }];
+  const historyText = safeHistory.map((item) => (item.role === 'user' ? 'User: ' : 'Assistant: ') + item.content.slice(0, 1100)).join('\\n\\n');
+  const initialPrompt = historyText ? 'Recent conversation context:\\n' + historyText + '\\n\\nLatest request:\\n' + prompt : String(prompt).trim();
+  let previousRoundSteps = [];
+  let previousRoundResults = [];
+  const progressLog = [];
   const citations = [];
   const emittedUrls = new Set();
   let finalReply = '';
@@ -426,13 +552,26 @@ export async function runDesktopAgent({ prompt, history = [], emit, requestAppro
         finished = true;
         break;
       }
-      const interaction = await ai.interactions.create({
+      const continuationText = [
+        'Original task: ' + initialPrompt,
+        progressLog.length ? 'Completed actions so far (do not repeat them):\\n' + progressLog.slice(-12).join('\\n') : '',
+        'Continue from the most recent tool results. Keep the response concise and avoid unnecessary analysis.',
+      ].filter(Boolean).join('\\n\\n');
+      const requestInput = round === 0
+        ? initialPrompt
+        : [
+            { type: 'user_input', content: [{ type: 'text', text: continuationText }] },
+            ...previousRoundSteps,
+            ...previousRoundResults,
+          ];
+      const interaction = await createStreamedInteraction(ai, {
         model: selectedModel,
-        input: round === 0 ? initialPrompt : conversationSteps,
+        input: requestInput,
         system_instruction: systemInstruction,
         tools: TOOLS,
         store: false,
-      });
+        generation_config: { thinking_level: 'low', max_output_tokens: 3072 },
+      }, emit);
       for (const source of extractCitations(interaction)) {
         if (!emittedUrls.has(source.url)) { emittedUrls.add(source.url); citations.push(source); }
       }
@@ -442,14 +581,18 @@ export async function runDesktopAgent({ prompt, history = [], emit, requestAppro
         finished = true;
         break;
       }
-      conversationSteps = [...conversationSteps, ...(interaction.steps || [])];
       const results = [];
-      for (const call of calls.slice(0, MAX_TOOL_CALLS_PER_ROUND)) {
+      const roundCalls = calls.slice(0, MAX_TOOL_CALLS_PER_ROUND);
+      previousRoundSteps = (interaction.steps || []).filter((step) =>
+        ['function_call', 'google_search_call', 'google_search_result', 'model_output'].includes(step.type),
+      );
+      for (const call of roundCalls) {
         if (signal?.aborted) break;
         const response = await executeTool(call, { emit, requestApproval, askFirst, signal });
         results.push(response);
+        progressLog.push(call.name + ': ' + summarizeToolResult(response));
       }
-      conversationSteps = [...conversationSteps, ...results];
+      previousRoundResults = results;
       finalReply = interaction.output_text?.trim() || finalReply;
     }
     if (signal?.aborted) {
