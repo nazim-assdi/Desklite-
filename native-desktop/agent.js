@@ -553,16 +553,16 @@ export async function runDesktopAgent({ prompt, history = [], emit, requestAppro
         break;
       }
       const continuationText = [
-        'Original task: ' + initialPrompt,
         progressLog.length ? 'Completed actions so far (do not repeat them):\\n' + progressLog.slice(-12).join('\\n') : '',
         'Continue from the most recent tool results. Keep the response concise and avoid unnecessary analysis.',
       ].filter(Boolean).join('\\n\\n');
       const requestInput = round === 0
         ? initialPrompt
         : [
-            { type: 'user_input', content: [{ type: 'text', text: continuationText }] },
+            { type: 'user_input', content: [{ type: 'text', text: initialPrompt }] },
             ...previousRoundSteps,
             ...previousRoundResults,
+            { type: 'user_input', content: [{ type: 'text', text: continuationText }] },
           ];
       const interaction = await createStreamedInteraction(ai, {
         model: selectedModel,
