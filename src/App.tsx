@@ -775,7 +775,7 @@ export default function App() {
               <div className="space-y-1.5">
                 <label htmlFor="desklite-model" className="text-xs font-semibold text-slate-700 dark:text-slate-300">Gemini model ID</label>
                 <input id="desklite-model" value={modelId} onChange={(event) => setModelId(event.target.value)} placeholder="gemini-helium" className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2.5 text-sm font-mono outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20" />
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">Primary model. If it hits a model-specific quota/rate limit or becomes unavailable, DeskLite automatically tries Gemini 3.5 Flash-Lite and Gemini 4 Hydrogen. Project-wide daily quotas and billing caps still apply.</p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">DeskLite checks your API key's live Gemini model list and automatically tries every compatible text/agent model in order when one hits quota, rate limits, or is unavailable. Image-only, audio-only, TTS and Live-only models are skipped. Project-wide daily quota and billing limits still apply.</p>
               </div>
               {apiKeyStatus && <p role="status" className="text-xs rounded-lg bg-slate-50 dark:bg-slate-800 px-3 py-2 text-slate-700 dark:text-slate-300">{apiKeyStatus}</p>}
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">

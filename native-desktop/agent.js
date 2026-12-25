@@ -6,7 +6,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { shell } from 'electron';
 import { GoogleGenAI } from '@google/genai';
-import { DEFAULT_GEMINI_MODEL, getGeminiFallbackReason, getGeminiModelFallbackChain } from './model-fallback.js';
+import { DEFAULT_GEMINI_MODEL, discoverGeminiModelFallbackChain, getGeminiFallbackReason } from './model-fallback.js';
 import {
   openBrowser,
   readBrowserPage,
@@ -160,7 +160,7 @@ async function createStreamedInteraction(ai, request, emit) {
 }
 
 async function createInteractionWithFallback(ai, request, preferredModel, emit, signal) {
-  const candidates = getGeminiModelFallbackChain(preferredModel);
+  const candidates = await discoverGeminiModelFallbackChain(ai, preferredModel);
   const failures = [];
 
   for (let index = 0; index < candidates.length; index++) {

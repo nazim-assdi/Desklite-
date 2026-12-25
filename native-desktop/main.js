@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI } from '@google/genai';
 import { runDesktopAgent } from './agent.js';
-import { DEFAULT_GEMINI_MODEL, getGeminiFallbackReason, getGeminiModelFallbackChain } from './model-fallback.js';
+import { DEFAULT_GEMINI_MODEL, discoverGeminiModelFallbackChain, getGeminiFallbackReason } from './model-fallback.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SETTINGS_PATH = () => path.join(app.getPath('userData'), 'settings.json');
@@ -119,7 +119,8 @@ ipcMain.handle('settings:test-key', async (_event, payload = {}) => {
       },
     } });
   const failures = [];
-  for (const candidate of getGeminiModelFallbackChain(model)) {
+  const candidates = await discoverGeminiModelFallbackChain(ai, model);
+  for (const candidate of candidates) {
     try {
       await ai.interactions.create({ model: candidate, input: 'Reply with the single word OK.' });
       return { ok: true, model: candidate };
