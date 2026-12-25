@@ -7,7 +7,7 @@
     "dev": "tsx server.ts",
     "desktop": "electron .",
     "build": "vite build",
-    "build:win": "npm run build && electron-builder --win nsis",
+    "build:win": "npm run build && electron-builder --win nsis --publish never",
     "web:dev": "tsx server.ts",
     "web:start": "tsx server.ts",
     "preview": "vite preview",

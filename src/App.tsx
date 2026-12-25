@@ -479,6 +479,7 @@ export default function App() {
         model: modelId.trim() || 'gemini-helium',
       });
       setApiKeyInput('');
+      setApiKeyVisible(false);
       setApiKeySaved(result.apiKeyConfigured);
       setModelId(result.model || 'gemini-helium');
       setApiKeyStatus('Settings saved. The API key is stored encrypted on this PC.');
@@ -745,12 +746,15 @@ export default function App() {
               <div className="space-y-1.5">
                 <label htmlFor="desklite-api-key" className="text-xs font-semibold text-slate-700 dark:text-slate-300">Gemini API key</label>
                 <div className="flex gap-2">
-                  <input id="desklite-api-key" type={apiKeyVisible ? 'text' : 'password'} value={apiKeyInput} onChange={(event) => setApiKeyInput(event.target.value)} autoComplete="off" spellCheck={false} placeholder={apiKeySaved ? 'Key saved — enter a new key to replace it' : 'Paste your Gemini API key'} className="min-w-0 flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20" />
+                  <input id="desklite-api-key" type={apiKeyVisible ? 'text' : 'password'} value={apiKeyInput} onChange={(event) => setApiKeyInput(event.target.value)} autoComplete="off" spellCheck={false} placeholder={apiKeySaved ? '••••••••••••••••  Saved on this PC — enter a new key to replace' : 'Paste your Gemini API key'} className="min-w-0 flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20" />
                   <button type="button" onClick={() => setApiKeyVisible((value) => !value)} className="px-3 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300" aria-label={apiKeyVisible ? 'Hide API key' : 'Show API key'}>
                     {apiKeyVisible ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">{apiKeySaved ? 'A key is saved securely on this PC. It is never shown again.' : 'Get a key from Google AI Studio. DeskLite stores it encrypted using Windows protected storage.'}</p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">{apiKeySaved ? 'Your API key is encrypted on this PC and hidden. It is never sent back to the screen.' : 'Your key is stored encrypted with Windows protected storage after you save it.'}</p>
+                <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline">
+                  Create a Gemini API key <ExternalLink className="w-3 h-3" />
+                </a>
                 {!secureStorageAvailable && <p className="text-xs text-rose-600 dark:text-rose-400">Protected key storage is unavailable. DeskLite will not save the key in plain text.</p>}
               </div>
               <div className="space-y-1.5">
@@ -766,7 +770,6 @@ export default function App() {
                 </div>
                 <button type="button" onClick={() => void saveDesktopSettings()} disabled={settingsSaving || (!apiKeySaved && !apiKeyInput.trim()) || !secureStorageAvailable} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-xs font-semibold text-white disabled:opacity-40">{settingsSaving ? 'Saving…' : 'Save settings'}</button>
               </div>
-              <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer" className="inline-flex text-xs text-blue-600 dark:text-blue-400 hover:underline">Get a Gemini API key <ExternalLink className="ml-1 w-3 h-3" /></a>
             </div>
           </div>
         </div>
