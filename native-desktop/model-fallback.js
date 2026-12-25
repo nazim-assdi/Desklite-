@@ -33,7 +33,7 @@ function isChatCapableGeminiModel(model) {
   if (!/^gemini-[a-z0-9.-]+$/i.test(id)) return false;
 
   // These are specialist endpoints, not general chat/agent models.
-  if (/(?:^|[-.])(?:image|tts|live|transcribe|translate|embedding|embed|video|audio)(?:[-.]|$)/i.test(id)) {
+  if (/(?:^|[-.])(?:image|nano-banana|tts|live|transcribe|translate|embedding|embed|video|audio|omni)(?:[-.]|$)/i.test(id)) {
     return false;
   }
 
@@ -70,7 +70,10 @@ export function getGeminiModelFallbackChain(primaryModel = DEFAULT_GEMINI_MODEL,
     ? discoveredModels.map(normalizeGeminiModelId).filter((id) => id && isChatCapableGeminiModel(id))
     : [];
 
-  const remaining = [...new Set([...GEMINI_FALLBACK_MODELS, ...discovered])]
+  // When live discovery succeeds, use only models exposed by this API key.
+  // The curated list is a fallback for cases where models.list itself fails.
+  const availablePool = discovered.length > 0 ? discovered : GEMINI_FALLBACK_MODELS;
+  const remaining = [...new Set(availablePool)]
     .filter((id) => id !== primary)
     .sort(compareModelPriority);
   return [primary, ...remaining];

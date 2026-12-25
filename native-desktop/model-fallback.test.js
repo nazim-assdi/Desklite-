@@ -48,6 +48,7 @@ test('live discovery adds all listed chat-capable Gemini models and excludes spe
   assert.ok(chain.includes('gemini-4-carbon'));
   assert.ok(chain.includes('gemini-4-neon'));
   assert.ok(chain.includes('gemini-4-experimental'));
+  assert.ok(!chain.includes('gemini-3.5-flash-lite'));
   assert.ok(!chain.includes('gemini-nano-banana-3'));
   assert.ok(!chain.includes('gemini-live-1'));
   assert.ok(!chain.includes('gemini-3.8-flash-tts'));
